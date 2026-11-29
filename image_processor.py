@@ -25,6 +25,12 @@ def save_image(image_name,image_tosave=None):
     return cv2.imwrite(image_name, image_tosave)
 
 
+def flip_image(image=None, flip_code=1):
+    if image is None:
+        return None
+    return cv2.flip(image, flip_code)
+
+
 
 def convert_to_pixmap(image = None):
     if image is None:
