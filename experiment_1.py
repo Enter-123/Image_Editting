@@ -1,7 +1,8 @@
 from PySide6.QtWidgets import *
 from PySide6.QtCore import *
-import sys 
-from image_processor import convert_CVT, convert_to_pixmap, flip_image, save_image, open_image
+import sys
+import cv2 
+from image_processor import convert_CVT, convert_to_pixmap, flip_image, save_image, open_image, rotate_image
 import numpy as np
 
 
@@ -15,6 +16,9 @@ class MainWindow(QMainWindow):
         self.container = QWidget()
         self.setCentralWidget(self.container)
 
+        self.blur_source = None
+        self.blur_initial_value = None
+        self.blur_result = None
         self.original_image = None
         self.current_image = None
         self.image_path = None
@@ -26,9 +30,11 @@ class MainWindow(QMainWindow):
         self.image_name = QLineEdit(placeholderText="Enter Image Name")   # Objects are mutable
 
         # Sliders
-        self.red = QSlider(minimum=0, maximum=255, orientation=Qt.Orientation.Horizontal)
-        self.green = QSlider(minimum=0, maximum=255, orientation=Qt.Orientation.Horizontal)
+        self.blur = QSlider(minimum=1, maximum=45, orientation=Qt.Orientation.Horizontal)
+        self.blur.setSingleStep(2)
+        self.bright_dark = QSlider(minimum=-255, maximum=255, orientation=Qt.Orientation.Horizontal)
         self.blue = QSlider(minimum=0, maximum=255, orientation=Qt.Orientation.Horizontal)
+        self.angle = QSpinBox(minimum=0, maximum=360, singleStep=1, value=90)  # For rotation angle input
 
         # Buttons
         self.open_image_button = QPushButton("Open Image")
@@ -39,6 +45,7 @@ class MainWindow(QMainWindow):
         self.flip_image_horizontally = QPushButton("Flip Horizontally")
         self.flip_image_vertically = QPushButton("Flip Vertically")
         self.flip_image_both = QPushButton("Flip Vertically and Horizontally")
+        self.rotate_image_button = QPushButton("Rotate Image")
 
 
         # Connections
@@ -50,14 +57,12 @@ class MainWindow(QMainWindow):
         self.flip_image_horizontally.clicked.connect(lambda : self.image_flip(self.current_image, 1))
         self.flip_image_vertically.clicked.connect(lambda : self.image_flip(self.current_image, 0))
         self.flip_image_both.clicked.connect(lambda : self.image_flip(self.current_image, -1))
+        self.rotate_image_button.clicked.connect(lambda : self.image_rotate(self.current_image))
+        self.blur.sliderPressed.connect(lambda : self.start_blur())
+        self.blur.valueChanged.connect(lambda : self.apply_blur())
+        self.blur.sliderReleased.connect(lambda : self.end_blur())
 
-        self.close_image.setEnabled(False)
-        self.gray_convert_button.setEnabled(False)
-        self.save_image_button.setEnabled(False)
-        self.undo_button.setEnabled(False)
-        self.flip_image_horizontally.setEnabled(False)
-        self.flip_image_vertically.setEnabled(False)
-        self.flip_image_both.setEnabled(False)
+        self.setAllDisabled()
 
         # Layouts
         self.main_layout = QHBoxLayout()
@@ -84,10 +89,10 @@ class MainWindow(QMainWindow):
         self.v1_layout.addWidget(self.undo_button)
 
         # 2nd Vertical Layout
-        self.v2_layout.addWidget(QLabel("Red"))
-        self.v2_layout.addWidget(self.red)
-        self.v2_layout.addWidget(QLabel("Green"))
-        self.v2_layout.addWidget(self.green)
+        self.v2_layout.addWidget(QLabel("Blur"))
+        self.v2_layout.addWidget(self.blur)
+        self.v2_layout.addWidget(QLabel("Brightness/Darkness"))
+        self.v2_layout.addWidget(self.bright_dark)
         self.v2_layout.addWidget(QLabel("Blue"))
         self.v2_layout.addWidget(self.blue)
 
@@ -100,7 +105,8 @@ class MainWindow(QMainWindow):
         self.v3_layout.addStretch()
         self.v3_layout.addLayout(self.flip_grid)
         self.v3_layout.addStretch()
-        self.v3_layout.addWidget(QPushButton("Button 6"))
+        self.v3_layout.addWidget(self.rotate_image_button)
+        self.v3_layout.addWidget(self.angle)
         self.v3_layout.addStretch()
 
 
@@ -115,21 +121,67 @@ class MainWindow(QMainWindow):
 
         self.container.setLayout(self.main_layout)
 
+    def show_edited(self, image):
+        pixmap = convert_to_pixmap(image)
+        self.edited_image_label.setPixmap(
+            pixmap.scaled(650, 650,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
+        )
+
+
+    def start_blur(self):
+        if self.current_image is None:
+            return
+        self.blur_initial_value = self.blur.value()
+        self.blur_source = self.current_image.copy()
+        self.blur_result = self.blur_source
+
+
+    def apply_blur(self, blur_value=None):
+        if self.blur_source is None:
+            return
+
+        blur_value = self.blur.value() if blur_value is None else blur_value
+
+        k = max(1, int(blur_value))
+        self.blur_result = cv2.blur(self.blur_source, (k, k))
+        self.show_edited(self.blur_result)
+
+
+
+    def end_blur(self):
+        if self.blur_source is None:
+            return
+
+        if self.blur.value() != self.blur_initial_value:
+            self.state_management(self.blur_source)
+        self.current_image = self.blur_result.copy()
+
+        self.blur_source = None
+        self.blur_result = None
+        self.blur_initial_value = None
+
+        self.blur.blockSignals(True)
+        self.blur.setValue(self.blur.minimum())
+        self.blur.blockSignals(False)
+
+
+    def image_rotate(self, image=None, angle=90):
+        angle = self.angle.value()  # Get the angle from the spin box
+        if image is None:
+            return None
+        self.state_management(self.current_image)
+        self.current_image = rotate_image(image, angle)
+        self.show_edited(self.current_image)
+
 
     def image_flip(self, image=None, flip_code=1):
         if image is None:
             return None
         self.state_management(self.current_image)
         self.current_image = flip_image(image, flip_code)
-        pixmap = convert_to_pixmap(self.current_image)
-        self.edited_image_label.setPixmap(
-            pixmap.scaled(
-                650,
-                650,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            )
-        )
+        self.show_edited(self.current_image)
 
 
     def undo_image(self):
@@ -137,15 +189,7 @@ class MainWindow(QMainWindow):
             return None
 
         self.current_image = self.image_history_stack.pop() if self.image_history_stack else self.original_image.copy()
-        pixmap = convert_to_pixmap(self.current_image)
-        self.edited_image_label.setPixmap(
-            pixmap.scaled(
-                650,
-                650,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            )
-        )
+        self.show_edited(self.current_image)
 
 
     def gray_conversion(self):
@@ -158,15 +202,7 @@ class MainWindow(QMainWindow):
         self.state_management(self.current_image)
         self.current_image = convert_CVT(self.current_image)
 
-        pixmap = convert_to_pixmap(self.current_image)
-        self.edited_image_label.setPixmap(
-            pixmap.scaled(
-                650,
-                650,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            )
-        )       
+        self.show_edited(self.current_image)       
 
 
     def clear_buttonImage(self):
@@ -176,13 +212,13 @@ class MainWindow(QMainWindow):
         self.original_image = None
         self.image_path = None
         self.image_history_stack.clear()  # Clear the history stack when the image is closed
-        self.close_image.setEnabled(False)
-        self.gray_convert_button.setEnabled(False)
-        self.save_image_button.setEnabled(False)
-        self.undo_button.setEnabled(False)
-        self.flip_image_horizontally.setEnabled(False)
-        self.flip_image_vertically.setEnabled(False)
-        self.flip_image_both.setEnabled(False)
+        self.blur_source = None
+        self.blur_result = None
+        self.blur_initial_value = None
+        self.blur.blockSignals(True)
+        self.blur.setValue(self.blur.minimum())
+        self.blur.blockSignals(False)
+        self.setAllDisabled()
 
 
     def display_image(self):
@@ -190,36 +226,19 @@ class MainWindow(QMainWindow):
         if img is None:
             return None
 
-        self.image_history_stack.clear()  # Clear the history stack when a new image is opened
+        self.image_history_stack.clear()
         self.original_image = img.copy()
         self.current_image = img.copy()
         self.image_path = loc
 
-        pixmap = convert_to_pixmap(self.current_image)
-
+        pixmap = convert_to_pixmap(self.original_image)
         self.original_image_label.setPixmap(
-            pixmap.scaled(
-                250,
-                250,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            )
+            pixmap.scaled(250, 250,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
         )
-        self.edited_image_label.setPixmap(
-            pixmap.scaled(
-                650,
-                650,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            )
-        )
-        self.close_image.setEnabled(True)
-        self.gray_convert_button.setEnabled(True)
-        self.save_image_button.setEnabled(True)
-        self.undo_button.setEnabled(True)
-        self.flip_image_horizontally.setEnabled(True)
-        self.flip_image_vertically.setEnabled(True)
-        self.flip_image_both.setEnabled(True)
+        self.show_edited(self.current_image)
+        self.setAllEnabled()
 
 
     def state_management(self, image=None):
@@ -228,9 +247,29 @@ class MainWindow(QMainWindow):
         if self.image_history_stack and np.array_equal(image, self.image_history_stack[-1]):
             return  # No change in image, do not add to history
         self.image_history_stack.append(image.copy())
-        self.current_image = image.copy()
-        
-    
+
+    def setAllEnabled(self):
+        self.close_image.setEnabled(True)
+        self.gray_convert_button.setEnabled(True)
+        self.save_image_button.setEnabled(True)
+        self.undo_button.setEnabled(True)
+        self.flip_image_horizontally.setEnabled(True)
+        self.flip_image_vertically.setEnabled(True)
+        self.flip_image_both.setEnabled(True)
+        self.rotate_image_button.setEnabled(True)
+        self.blur.setEnabled(True)
+
+    def setAllDisabled(self):
+        self.close_image.setEnabled(False)
+        self.gray_convert_button.setEnabled(False)
+        self.save_image_button.setEnabled(False)
+        self.undo_button.setEnabled(False)
+        self.flip_image_horizontally.setEnabled(False)
+        self.flip_image_vertically.setEnabled(False)
+        self.flip_image_both.setEnabled(False)
+        self.rotate_image_button.setEnabled(False)
+        self.blur.setEnabled(False)
+
 
 app = QApplication(sys.argv)
 window = MainWindow()

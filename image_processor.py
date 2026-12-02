@@ -13,6 +13,16 @@ def convert_CVT(image=None):
     return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
 
+def rotate_image(image=None, angle=90):
+    if image is None:
+        return None
+
+    (h,w) = image.shape[:2]
+    center = (w//2, h//2)
+    M = cv2.getRotationMatrix2D(center, angle, 1.0)
+    rotated = cv2.warpAffine(image, M, (w,h))
+    return rotated
+
 
 def save_image(image_name,image_tosave=None):
     if image_tosave is None:
