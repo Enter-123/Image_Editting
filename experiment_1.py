@@ -19,6 +19,11 @@ class MainWindow(QMainWindow):
         self.blur_source = None
         self.blur_initial_value = None
         self.blur_result = None
+
+        self.brightness_source = None
+        self.brightness_initial_value = None
+        self.brightness_result = None
+
         self.original_image = None
         self.current_image = None
         self.image_path = None
@@ -32,9 +37,9 @@ class MainWindow(QMainWindow):
         # Sliders
         self.blur = QSlider(minimum=1, maximum=45, orientation=Qt.Orientation.Horizontal)
         self.blur.setSingleStep(2)
-        self.bright_dark = QSlider(minimum=-255, maximum=255, orientation=Qt.Orientation.Horizontal)
-        self.blue = QSlider(minimum=0, maximum=255, orientation=Qt.Orientation.Horizontal)
         self.angle = QSpinBox(minimum=0, maximum=360, singleStep=1, value=90)  # For rotation angle input
+        self.brightness = QSlider(minimum=-100, maximum=100, orientation=Qt.Orientation.Horizontal)  # Placeholder for future functionality
+        self.contrast = QSlider(minimum=10, maximum=50, orientation=Qt.Orientation.Horizontal)  # Placeholder for future functionality
 
         # Buttons
         self.open_image_button = QPushButton("Open Image")
@@ -61,6 +66,9 @@ class MainWindow(QMainWindow):
         self.blur.sliderPressed.connect(lambda : self.start_blur())
         self.blur.valueChanged.connect(lambda : self.apply_blur())
         self.blur.sliderReleased.connect(lambda : self.end_blur())
+        self.brightness.sliderPressed.connect(lambda : self.start_brightness_contrast_adjustment())
+        self.brightness.valueChanged.connect(lambda : self.apply_brightness_contrast_adjustment())
+        self.brightness.sliderReleased.connect(lambda : self.end_brightness_contrast_adjustment())
 
         self.setAllDisabled()
 
@@ -91,10 +99,10 @@ class MainWindow(QMainWindow):
         # 2nd Vertical Layout
         self.v2_layout.addWidget(QLabel("Blur"))
         self.v2_layout.addWidget(self.blur)
-        self.v2_layout.addWidget(QLabel("Brightness/Darkness"))
-        self.v2_layout.addWidget(self.bright_dark)
-        self.v2_layout.addWidget(QLabel("Blue"))
-        self.v2_layout.addWidget(self.blue)
+        self.v2_layout.addWidget(QLabel("Brightness"))
+        self.v2_layout.addWidget(self.brightness)
+        self.v2_layout.addWidget(QLabel("Contrast"))
+        self.v2_layout.addWidget(self.contrast)
 
         # 3rd Vertical Layout
         self.v3_layout.addStretch()
@@ -120,6 +128,41 @@ class MainWindow(QMainWindow):
         self.main_layout.addLayout(self.v3_layout, 1)
 
         self.container.setLayout(self.main_layout)
+
+
+    def start_brightness_contrast_adjustment(self):
+        if self.current_image is None:
+            return
+        self.brightness_initial_value = self.brightness.value()
+        self.brightness_source = self.current_image.copy()
+        self.brightness_result = self.brightness_source
+
+
+    def apply_brightness_contrast_adjustment(self):
+        if self.brightness_source is None:
+            return
+
+        brightness_value = self.brightness.value()
+        contrast_value = self.contrast.value() / 10  # Assuming you have a contrast slider as well
+
+        # Apply brightness and contrast adjustment
+        self.brightness_result = cv2.convertScaleAbs(self.brightness_source, alpha=contrast_value, beta=brightness_value)
+        self.show_edited(self.brightness_result)
+
+
+    def end_brightness_contrast_adjustment(self):
+        if self.brightness_source is None:
+            return
+
+        if self.brightness.value() != self.brightness_initial_value:
+            self.state_management(self.brightness_source)
+        self.current_image = self.brightness_result.copy()
+        self.brightness_source = None
+        self.brightness_result = None
+        self.brightness_initial_value = None
+
+        self.brightness.setValue(0) # Reset the brightness slider to its default value
+
 
     def show_edited(self, image):
         pixmap = convert_to_pixmap(image)
@@ -217,6 +260,7 @@ class MainWindow(QMainWindow):
         self.blur_initial_value = None
         self.blur.blockSignals(True)
         self.blur.setValue(self.blur.minimum())
+        self.contrast.setValue(10)
         self.blur.blockSignals(False)
         self.setAllDisabled()
 
@@ -258,6 +302,11 @@ class MainWindow(QMainWindow):
         self.flip_image_both.setEnabled(True)
         self.rotate_image_button.setEnabled(True)
         self.blur.setEnabled(True)
+        self.image_name.setEnabled(True)
+        self.image_name.setText("")  # Clear the image name field when enabling
+        self.angle.setEnabled(True)  # Enable the angle spin box when an image is loaded
+        self.brightness.setEnabled(True)  # Enable the brightness slider when an image is loaded
+
 
     def setAllDisabled(self):
         self.close_image.setEnabled(False)
@@ -269,7 +318,9 @@ class MainWindow(QMainWindow):
         self.flip_image_both.setEnabled(False)
         self.rotate_image_button.setEnabled(False)
         self.blur.setEnabled(False)
-
+        self.image_name.setEnabled(False)
+        self.angle.setEnabled(False)  # Disable the angle spin box when no image is loaded
+        self.brightness.setEnabled(False)  # Disable the brightness slider when no image is loaded
 
 app = QApplication(sys.argv)
 window = MainWindow()
